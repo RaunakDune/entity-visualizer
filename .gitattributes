@@ -1,0 +1,3 @@
+*.bat text eol=crlf
+*.rs text eol=lf
+*.wgsl text eol=lf

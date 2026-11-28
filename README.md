@@ -135,3 +135,7 @@ included in the repository.
   variation) to broken glass (larger, high variation).
 * **dispersion** and **glint sharpness** control the rainbow sparkle. **iridescence** and
   **environment colour** control the colour that flows through the bodies.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

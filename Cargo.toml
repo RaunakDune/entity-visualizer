@@ -2,6 +2,7 @@
 name = "entity-visualizer"
 version = "0.1.1"
 authors = ["Raunak Sarbajna"]
+license = "MIT"
 edition = "2024"
 
 [dependencies]

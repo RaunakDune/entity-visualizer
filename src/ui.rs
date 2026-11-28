@@ -66,7 +66,10 @@ pub fn panel(ui: &mut Ui, scene: &mut Scene, st: &mut UiState) {
         });
 }
 
+const REPO_URL: &str = "https://github.com/RaunakDune/entity-visualizer";
+
 fn contents(ui: &mut Ui, scene: &mut Scene, st: &mut UiState) {
+    ui.label(egui::RichText::new("By Raunak S").italics().strong());
     ui.label(format!("{:.0} fps, {:.1}M shards   [H] hide UI   [Space] play/pause", st.fps, scene.worms.shards_per_worm as f32 * 2e-6));
 
     CollapsingHeader::new("Playback").default_open(true).show(ui, |ui| {
@@ -246,5 +249,12 @@ fn contents(ui: &mut Ui, scene: &mut Scene, st: &mut UiState) {
         if !st.status.is_empty() {
             ui.label(&st.status);
         }
+    });
+
+    CollapsingHeader::new("About").show(ui, |ui| {
+        ui.label(egui::RichText::new("The Entity Swims Through the Void").strong());
+        ui.label("By Raunak S");
+        ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
+        ui.hyperlink_to("Source code on GitHub", REPO_URL);
     });
 }

@@ -1,7 +1,6 @@
 # The Entity Swims Through the Void
 
-Two worm-like entities made of millions of glass shards, swimming and twirling around each other like
-the strands of DNA through a dark void scattered with tiny, faint galaxies.
+Two entities made of millions of glittering shards swim through a dark void, twisting around each other like a strand of DNA.
 
 Written in Rust with wgpu (runs on DirectX 12, Vulkan or Metal). Every parameter and the
 camera are controllable live, saved as JSON, and the same scene renders offline to a PNG

@@ -1,6 +1,6 @@
 [package]
 name = "entity-visualizer"
-version = "0.1.0"
+version = "0.1.1"
 authors = ["Raunak Sarbajna"]
 edition = "2024"
 

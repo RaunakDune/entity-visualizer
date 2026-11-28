@@ -1,8 +1,8 @@
 //! The Entity Swims Through the Void: two worm-like entities made of millions of glass shards, twirling like DNA through a dark void.
 //!
 //! Usage:
-//!   glass_worms [--scene scene.json]                 interactive preview
-//!   glass_worms render [options]                     offline PNG sequence
+//!   entity-visualizer [--scene scene.json]                 interactive preview
+//!   entity-visualizer render [options]                     offline PNG sequence
 //!       --scene <file>       scene to render (default scene.json)
 //!       --out <dir>          output folder (default frames)
 //!       --width <px> --height <px>   (default 1920x1080)
@@ -10,7 +10,7 @@
 //!       --start <s>          start time in seconds (default 0)
 //!       --duration <s>       (default: scene timeline duration)
 //!       --subframes <n>      motion-blur samples per frame (default 8)
-//!   glass_worms write-default <file>                 write the default scene as JSON
+//!   entity-visualizer write-default <file>                 write the default scene as JSON
 
 mod app;
 mod camera;

@@ -55,6 +55,42 @@ Under **Entities** in the panel:
 * **Breaking off**: a fraction of shards detach, fly outward, tumble faster and fade over the
   **drift time**. The worms keep swimming, so the fragments trail behind them.
 
+## Life
+
+The **Life** section of the panel makes the entities feel more like creatures.
+
+* **Thickness**: each entity has its own thickness and shard size, so one can be heavy and
+  slow-looking while the other is thin and wiry.
+* **Touching and merging**: the timeline is divided into windows a little longer than
+  **lasts**. In each window, **touch chance** is the probability that the entities close in until
+  their surfaces meet, and **merge chance** the probability that they fuse into one body for a
+  moment, their colours mixing. **Body involved** sets how much of their length takes part, and
+  **contact glow** lights up the moment of touching. The events are picked by the seed, so a scene
+  always plays out the same way.
+* **Breathing**: the bodies slowly swell and brighten, each at its own rate.
+* **Heartbeat**: double pulses of light ("lub-dub") start at the head and travel to the tail.
+
+## Beyond
+
+The **Beyond** section suggests that the entities exist in more than three dimensions, or in
+space that isn't flat. All of these are off by default. `scenes/otherworldly.json` turns them all
+on at moderate levels; load it from the File section to see them together.
+
+* **Fourth dimension**: **depth in 4D** gives the bodies extent in a fourth direction, w, and
+  **4D rotation** turns them through the planes that mix w with x, y and z. The result is
+  projected back into 3D, so parts of the bodies swell, shrink, fold through each other, or
+  collapse into rings when their length points along w. **3D slice** shows only the part of each
+  body that crosses our 3D slice of 4D space, so pieces appear and vanish as they turn.
+* **Phasing**: segments of a body slip out of our space and reappear displaced, then return.
+  Their shards cross over one at a time, so a segment dissolves in one place as it forms in the
+  other.
+* **Curved space**: negative **curvature** is hyperbolic: distant parts are squeezed toward a
+  horizon they never reach. Positive curvature is spherical: distances grow too slowly and far
+  parts wrap back around. **Swirl** twists space more the further it is from the entities.
+* **Echoes**: fainter, colour-shifted ghost copies of the entities as they were a moment earlier,
+  fanning out around them. **Echo detail** sets what fraction of the shards each echo draws,
+  since every echo adds to the work the GPU does.
+
 ## Offline render
 
 ```
@@ -116,6 +152,10 @@ included in the repository.
   offset by a helix whose phase is fixed in space, so each body follows the path its head took.
   A global twirl rotates the pair around each other. The two worms start half a turn apart,
   and chaos adds separate wobbles to each one's phase, radius and position along the path.
+* **Life and Beyond.** These effects draw their random numbers from a second stream, so they
+  never reshuffle the shard layout: with them all at 0, a scene looks exactly as it did before
+  they existed. The 4D rotation and curved space are applied last, to the finished vertex
+  positions, around the middle of the pair. Echoes are extra instances in the same draw call.
 * **Structure.** Body shards are thinned by a noise field that moves along the body, and some
   shards belong to blobs instead of the tube. A shard that breaks off is placed where the body
   was when it detached, then carried away from that point, so no extra state is needed.

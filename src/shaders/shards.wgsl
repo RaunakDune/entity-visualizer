@@ -5,8 +5,9 @@ struct VsOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) world: vec3<f32>,
     @location(1) @interpolate(flat) seed: u32,
-    @location(2) @interpolate(flat) info: vec4<f32>, // worm k, body s, radial fraction, size factor
-    @location(3) @interpolate(flat) fade: f32,       // shed shards fade out as they drift away
+    @location(2) @interpolate(flat) info: vec4<f32>, // worm k, body s, radial fraction, merge weight
+    @location(3) @interpolate(flat) fade: f32,       // brightness: shedding, breathing, pulses, echoes
+    @location(4) @interpolate(flat) echo: f32,       // 0 for the entities, 1, 2, ... for their echoes
 };
 
 // Tetrahedron corners before jitter: a thin triangular sliver with a low apex.
@@ -27,14 +28,30 @@ fn rotate(v: vec3<f32>, axis_: vec3<f32>, ang: f32) -> vec3<f32> {
 
 @vertex
 fn vs_main(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> VsOut {
-    let t = G.cam_pos.w;
     let n_per = u32(G.shard.z);
-    let k_u = select(0u, 1u, iid >= n_per);
+    let n_main = 2u * n_per;
+
+    // Echoes: instances past the main set redraw a subset of the shards as they were
+    // `echo_delay` seconds earlier (two delays for the second echo, and so on).
+    var echo = 0u;
+    var src = iid;
+    if iid >= n_main {
+        let m = max(u32(G.echo.w), 1u);
+        let q = iid - n_main;
+        echo = q / m + 1u;
+        let stride = f32(n_main) / f32(m);
+        src = min(u32(f32(q % m) * stride), n_main - 1u);
+    }
+    let t = G.cam_pos.w - f32(echo) * G.echo.y;
+
+    let k_u = select(0u, 1u, src >= n_per);
     let k = f32(k_u);
-    let local = iid - k_u * n_per;
+    let local = src - k_u * n_per;
     let seed0 = u32(G.bg2.y);
 
     var seed = pcg(local * 2u + k_u + seed0 * 7919u);
+    // A second stream for the newer effects, so turning them on leaves the shard layout as it was.
+    var seed2 = pcg(seed ^ 0x9e3779b9u);
 
     // What kind of shard is this?
     //   blob: part of a dense knot inside the body
@@ -61,9 +78,12 @@ fn vs_main(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
     if dust { rho = rho * (1.0 + 3.0 * rnd(&seed)); }
     var phi = rnd(&seed) * TAU + G.tint_a.w * t_eval + s * 4.0;
 
+    let thick_k = entity_thickness(k);
+
     var center: vec3<f32>;
     var outward: vec3<f32>;
     var prof: f32;
+    var w_off = 0.0;
     if is_blob {
         // Pick one of the worm's blobs. Each drifts slowly down the body and pulses.
         let j = u32(rnd(&seed) * G.blobs.x);
@@ -71,25 +91,35 @@ fn vs_main(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
         let s_b = 0.06 + 0.88 * fract(rnd(&bs) + G.blobs.w * t * 0.004 * (0.5 + rnd(&bs)));
         let pb = body_profile(s_b);
         let pulse = 1.0 + 0.25 * sin(t * (0.8 + rnd(&bs)) + rnd(&bs) * TAU);
-        let rad_b = G.blobs.z * G.body.y * (0.3 + 0.7 * pb) * (0.5 + rnd(&bs)) * pulse;
-        let off = rnd(&bs) * 0.8 * G.body.y * pb;
+        let rad_b = G.blobs.z * G.body.y * thick_k * (0.3 + 0.7 * pb) * (0.5 + rnd(&bs)) * pulse;
+        let off = rnd(&bs) * 0.8 * G.body.y * thick_k * pb;
         let ang_b = rnd(&bs) * TAU + t * 0.3 * (rnd(&bs) - 0.5);
         let fr = body_frame(k, s_b, t);
         let bc = fr.center + (fr.n * cos(ang_b) + fr.b * sin(ang_b)) * off;
         // Dense core, soft edge.
         let d = rnd_unit_vec(&seed);
-        center = bc + d * rad_b * pow(rnd(&seed), 0.75);
+        let rr = rad_b * pow(rnd(&seed), 0.75);
+        center = bc + d * rr;
         outward = d;
         s = s_b;
         rho = 0.3;
         prof = pb;
+        w_off = rr * (rnd(&seed2) * 2.0 - 1.0);
     } else {
         // Thickness varies along the body: swellings and pinches that slide toward the tail.
         let tn = vnoise(vec3<f32>(s * G.body.x * G.chaos.w * 0.6 - 0.12 * t, k * 31.0, 3.0));
         prof = body_profile(s) * mix(1.0, 0.45 + 1.1 * tn, G.chaos.z * 0.8);
         let fr = body_frame(k, s, t_eval);
         outward = fr.n * cos(phi) + fr.b * sin(phi);
-        center = fr.center + outward * rho * prof * G.body.y;
+        // Breathing and the heartbeat both swell the body a little.
+        let swell = 1.0 + G.life.x * breath_wave(k, s, t_eval) + 0.08 * G.life.z * heartbeat(k, s, t_eval);
+        let r = rho * prof * G.body.y * thick_k * max(swell, 0.2);
+        // In 4D the cross-section is a sphere, not a disc: part of each shard's offset points
+        // along w. Blend that in with the w depth so the 3D look is unchanged at 0.
+        let hw = clamp(G.hyper.z, 0.0, 1.0);
+        let psi = (rnd(&seed2) * 2.0 - 1.0) * PI * 0.5;
+        center = fr.center + outward * r * mix(1.0, cos(psi), hw);
+        w_off = r * sin(psi) * hw;
     }
 
     // Density field: noise moving along the body. Body shards in thin regions are dropped,
@@ -122,11 +152,39 @@ fn vs_main(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
         fade = pow(1.0 - age, 1.5) * smoothstep(0.0, 0.05, age);
     }
 
+    // Phasing: the body is cut into segments. Now and then a segment slips out of our space
+    // and reappears displaced, as if it had looped through another dimension, then returns.
+    // Its shards cross over one by one, so the segment dissolves here as it forms there.
+    if G.phase.x > 0.0 && !is_shed {
+        let seg_len = max(G.phase.w, 0.02);
+        let j = floor(s / seg_len);
+        let dur = max(G.phase.y, 0.2);
+        let win = dur * 2.0;
+        let wi = floor(t / win);
+        var ps = pcg(bitcast<u32>(i32(j)) * 2654435761u ^ pcg(bitcast<u32>(i32(wi)) * 40503u + k_u * 7u + seed0 * 13u + 3u));
+        if rnd(&ps) < G.phase.x {
+            let start = rnd(&ps) * (win - dur);
+            let u = clamp((t - wi * win - start) / dur, 0.0, 1.0);
+            let env = smoothstep(0.0, 0.3, u) * (1.0 - smoothstep(0.7, 1.0, u));
+            let sl = fract(s / seg_len);
+            let edge = smoothstep(0.0, 0.2, sl) * (1.0 - smoothstep(0.8, 1.0, sl));
+            let off = rnd_unit_vec(&ps) * G.phase.z * (0.5 + rnd(&ps));
+            let off_w = (rnd(&ps) * 2.0 - 1.0) * G.phase.z;
+            let crossing = env * edge;
+            if rnd(&seed2) < crossing {
+                center = center + off;
+                w_off = w_off + off_w * clamp(G.hyper.z, 0.0, 1.0);
+            }
+            // A shimmer while the segment is between places.
+            fade = fade * (1.0 + 3.0 * crossing * (1.0 - crossing));
+        }
+    }
+
     // Shard size and tumbling orientation.
     let size_r = rnd(&seed);
     // Power-law sizes: mostly fine glitter, a few large facets.
     let size_f = mix(1.0, pow(size_r, 4.0), G.shard.y) * (0.35 + 0.65 * prof) * select(1.0, 0.5, dust);
-    var size = G.shard.x * size_f;
+    var size = G.shard.x * size_f * entity_shard_scale(k);
     if !keep { size = 0.0; }
     let rot_axis = rnd_unit_vec(&seed);
     let spin = select(1.0, 3.0, is_shed);
@@ -138,7 +196,42 @@ fn vs_main(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
         jit[j] = (vec3<f32>(rnd(&seed), rnd(&seed), rnd(&seed)) - 0.5) * 0.8;
     }
     let corner = base_corner(vid) + jit[vid];
-    let world = center + rotate(corner * size, rot_axis, ang);
+    var world = center + rotate(corner * size, rot_axis, ang);
+
+    // Into four dimensions and back, then through curved space. Both act around the pair's middle.
+    let pivot = space_pivot(t);
+    var rel = world - pivot;
+    if G.hyper.z > 0.0 || G.hyper.x > 0.0 {
+        // The two strands also spiral around each other through w.
+        let w_helix = G.body.z * sin(TAU * G.body.w * path_pos(s, t) + 0.5 * t + k * PI) * clamp(G.hyper.z, 0.0, 1.0);
+        var w_rot = 0.0;
+        rel = hyper_project(rel, (w_off + w_helix) * max(G.hyper.z, 1.0), t, &w_rot);
+        // Slicing: only shards near our 3D slice of 4D space are bright.
+        if G.hyper2.x > 0.0 {
+            let sw = G.hyper2.x;
+            fade = fade * exp(-(w_rot * w_rot) / (sw * sw));
+        }
+    }
+    world = pivot + curve_space(rel);
+
+    // Echoes peel away from the body: each one sits further out, in a direction that
+    // turns slowly so the ghosts fan around the entities.
+    if echo > 0u {
+        let fr = axis_frame(path_pos(s, t));
+        let a = 0.35 * G.cam_pos.w + f32(echo) * 2.1 + k * PI;
+        world = world + (fr.n * cos(a) + fr.b * sin(a)) * G.hyper2.y * f32(echo);
+    }
+
+    // Living light: breathing brightens the swell, the heartbeat sends pulses down the body,
+    // and contact between the two entities glows.
+    let ev = contact(s, t);
+    fade = fade * (1.0 + 0.8 * G.life.x * breath_wave(k, s, t));
+    fade = fade * (1.0 + G.life.z * heartbeat(k, s, t));
+    // Merged stretches hold both bodies' shards, so halve their light to keep them from
+    // blowing out; the glow belongs mostly to the moment of touching.
+    fade = fade * (1.0 - 0.5 * ev.y) * (1.0 + G.life2.z * ev.x * (1.0 - 0.7 * ev.y));
+    // Each echo is fainter than the last.
+    fade = fade * pow(G.echo.z, f32(echo));
 
     var out: VsOut;
     out.clip = G.view_proj * vec4<f32>(world, 1.0);
@@ -147,8 +240,9 @@ fn vs_main(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
     }
     out.world = world;
     out.seed = seed;
-    out.info = vec4<f32>(k, s, rho, size_f);
-    out.fade = fade;
+    out.info = vec4<f32>(k, s, rho, ev.y);
+    out.fade = max(fade, 0.0);
+    out.echo = f32(echo);
     return out;
 }
 
@@ -227,7 +321,17 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let phase = thick * cos_t * 2.0;
     let irid = 0.5 + 0.5 * cos(TAU * (phase + vec3<f32>(0.0, 0.33, 0.67)));
 
-    let tint = select(G.tint_a.rgb, G.tint_b.rgb, in.info.x > 0.5);
+    // Where the entities merge, their colours mix.
+    let own = select(G.tint_a.rgb, G.tint_b.rgb, in.info.x > 0.5);
+    let other = select(G.tint_b.rgb, G.tint_a.rgb, in.info.x > 0.5);
+    var tint = mix(own, other, 0.5 * in.info.w);
+    // Echoes drift in hue, each a step further around the colour wheel.
+    if in.echo > 0.0 {
+        let ang = in.echo * G.hyper2.z * TAU;
+        let kk = vec3<f32>(0.57735);
+        tint = tint * cos(ang) + cross(kk, tint) * sin(ang) + kk * dot(kk, tint) * (1.0 - cos(ang));
+        tint = max(tint, vec3<f32>(0.0));
+    }
     let env_s = G.tint_b.w;
 
     // Inner glow: brighter toward the body core.

@@ -26,6 +26,15 @@ struct Globals {
     chaos: vec4<f32>,       // twirl_chaos, chaos_speed, density_var, density_scale
     blobs: vec4<f32>,       // blob_count, blob_fraction, blob_size, blob_speed
     shed: vec4<f32>,        // shed_fraction, shed_lifetime, shed_speed, path_start
+    events: vec4<f32>,      // touch_chance, merge_chance, event_duration, event_extent
+    entity: vec4<f32>,      // thickness_a, thickness_b, shard_scale_a, shard_scale_b
+    hyper: vec4<f32>,       // rotation_4d, rotation_speed, w_depth, projection_distance
+    hyper2: vec4<f32>,      // slice_width, echo_spread, echo_hue, unused
+    phase: vec4<f32>,       // phase_chance, phase_duration, phase_distance, phase_segment
+    curve: vec4<f32>,       // curvature, curve_radius, swirl, unused
+    echo: vec4<f32>,        // echo_count, echo_delay, echo_falloff, instances_per_echo
+    life: vec4<f32>,        // breath_amount, breath_rate, pulse_amount, pulse_rate
+    life2: vec4<f32>,       // pulse_speed, pulse_width, contact_glow, unused
 };
 
 @group(0) @binding(0) var<uniform> G: Globals;
@@ -100,6 +109,60 @@ fn body_profile(s: f32) -> f32 {
     return head * tail;
 }
 
+// ---------- living behaviour ----------
+
+// Per-entity thickness multiplier (one entity can be much thicker than the other).
+fn entity_thickness(k: f32) -> f32 {
+    return select(G.entity.x, G.entity.y, k > 0.5);
+}
+
+fn entity_shard_scale(k: f32) -> f32 {
+    return select(G.entity.z, G.entity.w, k > 0.5);
+}
+
+// Slow breathing: a swell that rolls gently down the body. Each entity breathes at its own rate.
+fn breath_wave(k: f32, s: f32, t: f32) -> f32 {
+    let rate = G.life.y * (1.0 + 0.31 * k);
+    return sin(TAU * rate * t - s * 1.5 + k * 1.9);
+}
+
+// Heartbeat: a double pulse ("lub-dub") that starts at the head and travels to the tail.
+fn heartbeat(k: f32, s: f32, t: f32) -> f32 {
+    let rate = G.life.w * (1.0 + 0.13 * k);
+    let travel = s / max(G.life2.x, 0.01); // seconds for the pulse to reach s
+    let f = fract((t - travel) * rate + k * 0.37);
+    let w = max(G.life2.y, 0.005);
+    let d1 = (f - 0.08) / w;
+    let d2 = (f - 0.27) / w;
+    return exp(-d1 * d1) + 0.6 * exp(-d2 * d2);
+}
+
+// ---------- touch and merge events ----------
+// The timeline is cut into windows. In each window the seed decides whether the entities touch,
+// merge, or neither, and when and where along the body it happens. Returns (touch, merge)
+// weights in [0, 1] for body coordinate s at time t. Being seeded, it replays identically.
+fn contact(s: f32, t: f32) -> vec2<f32> {
+    if G.events.x <= 0.0 && G.events.y <= 0.0 { return vec2<f32>(0.0); }
+    let dur = max(G.events.z, 0.2);
+    let win = dur * 1.6;
+    let wi = floor(t / win);
+    var es = pcg(bitcast<u32>(i32(wi)) * 7393u + u32(G.bg2.y) * 101u + 99u);
+    let is_touch = rnd(&es) < G.events.x;
+    let is_merge = rnd(&es) < G.events.y;
+    let start = rnd(&es) * (win - dur);
+    let sc = 0.2 + 0.6 * rnd(&es);
+    if !(is_touch || is_merge) { return vec2<f32>(0.0); }
+    let u = clamp((t - wi * win - start) / dur, 0.0, 1.0);
+    let env = pow(sin(PI * u), 2.0);
+    // The contact point slides toward the tail while it lasts.
+    let center = sc + 0.25 * (u - 0.5);
+    let half = max(G.events.w, 0.02) * 0.5;
+    let ws = 1.0 - smoothstep(half * 0.4, half, abs(s - center));
+    let touch = env * ws;
+    let merge = select(0.0, smoothstep(0.2, 0.7, env) * ws, is_merge);
+    return vec2<f32>(touch, merge);
+}
+
 // Centerline of worm k (0 or 1) at body coordinate s, time t.
 // Returns the position, and writes the helix radial direction into `radial`.
 fn worm_center(k: f32, s: f32, t: f32, radial: ptr<function, vec3<f32>>) -> vec3<f32> {
@@ -117,14 +180,20 @@ fn worm_center(k: f32, s: f32, t: f32, radial: ptr<function, vec3<f32>>) -> vec3
     let theta = TAU * G.body.w * p + G.motion.x * t + k * PI + c * 1.1 * wob;
     let breathe = 1.0 + 0.15 * sin(0.7 * t + p * 0.31)
             + c * 0.4 * (sin(0.53 * ct + p * 0.29 + k * 2.7) + 0.5 * sin(1.1 * ct - p * 0.41 + k * 0.8));
-    let rh = G.body.z * max(breathe, 0.1);
+    var rh = G.body.z * max(breathe, 0.1);
+    // Touch: close the gap until the two bodies' surfaces meet. Merge: close it entirely,
+    // so both bodies occupy the same tube.
+    let ev = contact(s, t);
+    let surfaces = 0.5 * (G.entity.x + G.entity.y) * G.body.y * body_profile(s) * 0.85;
+    rh = mix(rh, min(rh, surfaces), ev.x);
+    rh = mix(rh, 0.0, ev.y);
     let h = fr.n * cos(theta) + fr.b * sin(theta);
     *radial = h;
     // A travelling lateral wave down the body, like a swimming snake.
-    let wave = G.anim.z * sin(G.anim.w * s * L - 2.5 * t) * s;
+    let wave = G.anim.z * sin(G.anim.w * s * L - 2.5 * t) * s * (1.0 - ev.y);
     let side = fr.n * -sin(theta) + fr.b * cos(theta);
     // Chaos also pushes each strand along the path, so the strands are not locked side by side.
-    let surge = c * 0.35 * G.body.z * sin(0.43 * ct + p * 0.17 + k * 3.3);
+    let surge = c * 0.35 * G.body.z * sin(0.43 * ct + p * 0.17 + k * 3.3) * (1.0 - ev.y);
     return axis(p) + h * rh + side * wave + fr.t * surge;
 }
 
@@ -162,4 +231,69 @@ fn vnoise(p: vec3<f32>) -> f32 {
         }
     }
     return acc;
+}
+
+// ---------- higher dimensions and curved space ----------
+
+// Point the 4D rotation and the space warp pivot around: the middle of the pair.
+fn space_pivot(t: f32) -> vec3<f32> {
+    return axis(path_pos(0.45, t));
+}
+
+fn rot_plane(a: f32, b: f32, ang: f32) -> vec2<f32> {
+    let c = cos(ang);
+    let s = sin(ang);
+    return vec2<f32>(a * c - b * s, a * s + b * c);
+}
+
+// Rotate a 4D point (relative to the pivot) through the xw, yw and zw planes, then project
+// it back into 3D with a perspective divide along w. Parts that swing toward the viewer in w
+// swell; parts that swing away shrink, and the bodies appear to fold through themselves.
+// `w_out` receives the rotated w, used for slicing.
+fn hyper_project(p: vec3<f32>, w: f32, t: f32, w_out: ptr<function, f32>) -> vec3<f32> {
+    let amt = G.hyper.x;
+    let ts = t * G.hyper.y;
+    var q = vec4<f32>(p, w);
+    if amt > 0.0 {
+        let a = amt * (sin(0.21 * ts) + 0.5 * sin(0.47 * ts + 1.3));
+        let b = amt * (sin(0.17 * ts + 2.1) + 0.5 * sin(0.39 * ts + 0.4));
+        let c = amt * (sin(0.13 * ts + 4.2) + 0.5 * sin(0.31 * ts + 2.7));
+        var r = rot_plane(q.x, q.w, a);
+        q.x = r.x; q.w = r.y;
+        r = rot_plane(q.y, q.w, b);
+        q.y = r.x; q.w = r.y;
+        r = rot_plane(q.z, q.w, c);
+        q.z = r.x; q.w = r.y;
+    }
+    *w_out = q.w;
+    // Perspective along w, limited so nothing swells past 2.5x or shrinks below 0.6x.
+    let d = max(G.hyper.w, 0.5);
+    let f = d / (d - clamp(q.w, -0.65 * d, 0.6 * d));
+    return q.xyz * f;
+}
+
+// Bend space around the pivot. Positive curvature is spherical: distances grow more slowly
+// than they should and far parts wrap back around. Negative curvature is hyperbolic: distant
+// parts are squeezed toward an unreachable horizon. Swirl twists space by distance.
+fn curve_space(p: vec3<f32>) -> vec3<f32> {
+    let kappa = G.curve.x;
+    let swirl = G.curve.z;
+    if kappa == 0.0 && swirl == 0.0 { return p; }
+    let R = max(G.curve.y, 0.1);
+    let r = length(p);
+    if r < 1e-4 { return p; }
+    var rn = r;
+    if kappa > 0.0 {
+        rn = mix(r, R * sin(min(r / R, PI)), kappa);
+    } else if kappa < 0.0 {
+        rn = mix(r, R * tanh(r / R), -kappa);
+    }
+    var q = p * (rn / r);
+    // Twist around the path's up direction, more the further out you go.
+    let up = G.path_rot[1].xyz;
+    let ang = swirl * (r / R) * (r / R);
+    let c = cos(ang);
+    let s = sin(ang);
+    q = q * c + cross(up, q) * s + up * dot(up, q) * (1.0 - c);
+    return q;
 }

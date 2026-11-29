@@ -296,7 +296,7 @@ impl Renderer {
     ) {
         self.ensure_targets(device, w, h);
         let n = times.len().max(1);
-        let instances = scene.worms.shards_per_worm.saturating_mul(2);
+        let instances = scene.instance_count();
         let weight = 1.0 / n as f32;
 
         for (i, &t) in times.iter().enumerate() {

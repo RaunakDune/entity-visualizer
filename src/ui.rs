@@ -133,6 +133,59 @@ fn contents(ui: &mut Ui, scene: &mut Scene, st: &mut UiState) {
         rgb(ui, "entity B tint", &mut w.tint_b);
     });
 
+    CollapsingHeader::new("Life").show(ui, |ui| {
+        let l = &mut scene.life;
+        ui.label("Thickness");
+        ui.add(Slider::new(&mut l.thickness_a, 0.1..=4.0).logarithmic(true).text("entity A thickness"));
+        ui.add(Slider::new(&mut l.thickness_b, 0.1..=4.0).logarithmic(true).text("entity B thickness"));
+        ui.add(Slider::new(&mut l.shard_scale_a, 0.2..=4.0).logarithmic(true).text("entity A shard size"));
+        ui.add(Slider::new(&mut l.shard_scale_b, 0.2..=4.0).logarithmic(true).text("entity B shard size"));
+        ui.separator();
+        ui.label("Touching and merging");
+        ui.add(Slider::new(&mut l.touch_chance, 0.0..=1.0).text("touch chance"));
+        ui.add(Slider::new(&mut l.merge_chance, 0.0..=1.0).text("merge chance"));
+        ui.add(Slider::new(&mut l.event_duration, 0.5..=20.0).text("lasts (s)"));
+        ui.add(Slider::new(&mut l.event_extent, 0.05..=1.0).text("body involved"));
+        ui.add(Slider::new(&mut l.contact_glow, 0.0..=5.0).text("contact glow"));
+        ui.separator();
+        ui.label("Breathing and heartbeat");
+        ui.add(Slider::new(&mut l.breath_amount, 0.0..=0.6).text("breath depth"));
+        ui.add(Slider::new(&mut l.breath_rate, 0.0..=1.0).text("breaths / s"));
+        ui.add(Slider::new(&mut l.pulse_amount, 0.0..=5.0).text("pulse brightness"));
+        ui.add(Slider::new(&mut l.pulse_rate, 0.0..=3.0).text("beats / s"));
+        ui.add(Slider::new(&mut l.pulse_speed, 0.05..=3.0).text("pulse travel"));
+        ui.add(Slider::new(&mut l.pulse_width, 0.01..=0.3).text("pulse width"));
+    });
+
+    CollapsingHeader::new("Beyond").show(ui, |ui| {
+        let x = &mut scene.beyond;
+        ui.label("Fourth dimension");
+        ui.add(Slider::new(&mut x.rotation_4d, 0.0..=3.0).text("4D rotation"));
+        ui.add(Slider::new(&mut x.rotation_speed, 0.0..=5.0).text("4D speed"));
+        ui.add(Slider::new(&mut x.w_depth, 0.0..=3.0).text("depth in 4D"));
+        ui.add(Slider::new(&mut x.projection_distance, 2.0..=60.0).logarithmic(true).text("4D projection"));
+        ui.add(Slider::new(&mut x.slice_width, 0.0..=5.0).text("3D slice (0 = off)"));
+        ui.separator();
+        ui.label("Phasing");
+        ui.add(Slider::new(&mut x.phase_chance, 0.0..=1.0).text("phase chance"));
+        ui.add(Slider::new(&mut x.phase_duration, 0.5..=15.0).text("phase lasts (s)"));
+        ui.add(Slider::new(&mut x.phase_distance, 0.0..=10.0).text("jump distance"));
+        ui.add(Slider::new(&mut x.phase_segment, 0.03..=0.5).text("segment length"));
+        ui.separator();
+        ui.label("Curved space");
+        ui.add(Slider::new(&mut x.curvature, -1.0..=1.0).text("curvature (- hyperbolic, + spherical)"));
+        ui.add(Slider::new(&mut x.curve_radius, 1.0..=40.0).logarithmic(true).text("curve scale"));
+        ui.add(Slider::new(&mut x.swirl, -3.0..=3.0).text("swirl"));
+        ui.separator();
+        ui.label("Echoes");
+        ui.add(Slider::new(&mut x.echo_count, 0..=6).text("echoes"));
+        ui.add(Slider::new(&mut x.echo_delay, 0.05..=3.0).text("delay (s)"));
+        ui.add(Slider::new(&mut x.echo_falloff, 0.05..=1.0).text("echo brightness"));
+        ui.add(Slider::new(&mut x.echo_density, 0.02..=1.0).text("echo detail"));
+        ui.add(Slider::new(&mut x.echo_spread, 0.0..=5.0).text("echo spread"));
+        ui.add(Slider::new(&mut x.echo_hue, -0.5..=0.5).text("echo hue shift"));
+    });
+
     CollapsingHeader::new("Glass optics").show(ui, |ui| {
         let o = &mut scene.optics;
         ui.add(Slider::new(&mut o.brightness, 0.0..=10.0).text("brightness"));

@@ -13,6 +13,11 @@ pub struct Scene {
     /// Changes every random choice (shard layout, star field, galaxies).
     pub seed: u32,
     pub worms: WormParams,
+    /// Breathing, heartbeat, per-entity thickness, and touch/merge events.
+    pub life: LifeParams,
+    /// Effects that suggest more than three dimensions: 4D rotation, phasing,
+    /// curved space and echoes.
+    pub beyond: BeyondParams,
     pub optics: OpticsParams,
     pub background: BackgroundParams,
     pub post: PostParams,
@@ -160,11 +165,135 @@ impl Default for Scene {
         Self {
             seed: 1,
             worms: WormParams::default(),
+            life: LifeParams::default(),
+            beyond: BeyondParams::default(),
             optics: OpticsParams::default(),
             background: BackgroundParams::default(),
             post: PostParams::default(),
             camera: CameraRig::default(),
             timeline: Timeline::default(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LifeParams {
+    /// Body thickness of entity A relative to the shared body radius.
+    pub thickness_a: f32,
+    /// Body thickness of entity B relative to the shared body radius.
+    pub thickness_b: f32,
+    /// Shard size of entity A relative to the shared shard size.
+    pub shard_scale_a: f32,
+    pub shard_scale_b: f32,
+    /// Chance, per event window, that the entities come together until their surfaces touch.
+    pub touch_chance: f32,
+    /// Chance, per event window, that they fully merge into one body for a moment.
+    pub merge_chance: f32,
+    /// Seconds a touch or merge lasts (event windows are 1.6x this long).
+    pub event_duration: f32,
+    /// How much of the body length is involved (0..1).
+    pub event_extent: f32,
+    /// Extra glow where the entities touch.
+    pub contact_glow: f32,
+    /// How much the bodies swell and brighten with each breath.
+    pub breath_amount: f32,
+    /// Breaths per second (entity B breathes a little faster).
+    pub breath_rate: f32,
+    /// Brightness of the heartbeat pulses.
+    pub pulse_amount: f32,
+    /// Heartbeats per second.
+    pub pulse_rate: f32,
+    /// Body lengths per second that a pulse travels from head to tail.
+    pub pulse_speed: f32,
+    /// Width of each pulse, as a fraction of the beat.
+    pub pulse_width: f32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BeyondParams {
+    /// How far the bodies rotate through the 4D planes (radians, roughly).
+    pub rotation_4d: f32,
+    pub rotation_speed: f32,
+    /// How far the bodies extend into the fourth dimension. 0 keeps them flat in 3D.
+    pub w_depth: f32,
+    /// Distance of the 4D "camera" used to project back to 3D. Smaller = stronger swelling.
+    pub projection_distance: f32,
+    /// When above 0, only shards near our 3D slice of 4D space are bright, so the bodies
+    /// appear and vanish as they move through the hidden dimension.
+    pub slice_width: f32,
+    /// Chance, per segment and window, that a body segment phases out and reappears elsewhere.
+    pub phase_chance: f32,
+    /// Seconds a phasing lasts.
+    pub phase_duration: f32,
+    /// How far a phased segment jumps.
+    pub phase_distance: f32,
+    /// Length of a phasing segment as a fraction of the body.
+    pub phase_segment: f32,
+    /// Curvature of space: positive is spherical, negative is hyperbolic, 0 is flat.
+    pub curvature: f32,
+    /// Scale over which the curvature acts.
+    pub curve_radius: f32,
+    /// Twist of space that grows with distance.
+    pub swirl: f32,
+    /// Number of delayed ghost copies.
+    pub echo_count: u32,
+    /// Seconds between echoes.
+    pub echo_delay: f32,
+    /// Brightness of each echo relative to the previous one.
+    pub echo_falloff: f32,
+    /// Fraction of the shards each echo draws (keeps echoes affordable).
+    pub echo_density: f32,
+    /// How far each echo sits from the one before it.
+    pub echo_spread: f32,
+    /// Hue shift per echo (fraction of the colour wheel).
+    pub echo_hue: f32,
+}
+
+impl Default for LifeParams {
+    fn default() -> Self {
+        Self {
+            thickness_a: 1.0,
+            thickness_b: 1.0,
+            shard_scale_a: 1.0,
+            shard_scale_b: 1.0,
+            touch_chance: 0.35,
+            merge_chance: 0.2,
+            event_duration: 4.0,
+            event_extent: 0.35,
+            contact_glow: 0.6,
+            breath_amount: 0.12,
+            breath_rate: 0.18,
+            pulse_amount: 0.6,
+            pulse_rate: 0.8,
+            pulse_speed: 0.5,
+            pulse_width: 0.05,
+        }
+    }
+}
+
+impl Default for BeyondParams {
+    fn default() -> Self {
+        Self {
+            rotation_4d: 0.0,
+            rotation_speed: 1.0,
+            w_depth: 0.0,
+            projection_distance: 16.0,
+            slice_width: 0.0,
+            phase_chance: 0.0,
+            phase_duration: 3.0,
+            phase_distance: 1.5,
+            phase_segment: 0.12,
+            curvature: 0.0,
+            curve_radius: 6.0,
+            swirl: 0.0,
+            echo_count: 0,
+            echo_delay: 0.6,
+            echo_falloff: 0.5,
+            echo_density: 0.25,
+            echo_spread: 0.8,
+            echo_hue: 0.12,
         }
     }
 }
@@ -288,6 +417,8 @@ impl Scene {
         let o = &self.optics;
         let b = &self.background;
         let p = &self.post;
+        let l = &self.life;
+        let x = &self.beyond;
         let dir = |d: [f32; 3]| {
             let v = Vec3::from(d).normalize_or(Vec3::Y);
             [v.x, v.y, v.z, 0.0]
@@ -318,7 +449,28 @@ impl Scene {
             chaos: [w.twirl_chaos, w.chaos_speed, w.density_variation, w.density_scale],
             blobs: [w.blob_count as f32, w.blob_fraction, w.blob_size, w.blob_speed],
             shed: [w.shed_fraction, w.shed_lifetime.max(0.05), w.shed_speed, w.path_start],
+            events: [l.touch_chance, l.merge_chance, l.event_duration, l.event_extent],
+            entity: [l.thickness_a, l.thickness_b, l.shard_scale_a, l.shard_scale_b],
+            hyper: [x.rotation_4d, x.rotation_speed, x.w_depth, x.projection_distance],
+            hyper2: [x.slice_width, x.echo_spread, x.echo_hue, 0.0],
+            phase: [x.phase_chance, x.phase_duration, x.phase_distance, x.phase_segment],
+            curve: [x.curvature, x.curve_radius, x.swirl, 0.0],
+            echo: [x.echo_count as f32, x.echo_delay, x.echo_falloff, self.instances_per_echo() as f32],
+            life: [l.breath_amount, l.breath_rate, l.pulse_amount, l.pulse_rate],
+            life2: [l.pulse_speed, l.pulse_width, l.contact_glow, 0.0],
         }
+    }
+
+    /// Shards drawn by each echo copy.
+    pub fn instances_per_echo(&self) -> u32 {
+        let main = self.worms.shards_per_worm.saturating_mul(2) as f32;
+        (main * self.beyond.echo_density.clamp(0.0, 1.0)).ceil().max(1.0) as u32
+    }
+
+    /// Total shard instances to draw: both entities plus any echoes.
+    pub fn instance_count(&self) -> u32 {
+        let main = self.worms.shards_per_worm.saturating_mul(2);
+        main.saturating_add(self.beyond.echo_count.saturating_mul(self.instances_per_echo()))
     }
 
     /// Rotation of the swim path from the entry angles.
@@ -368,4 +520,13 @@ pub struct Globals {
     pub chaos: [f32; 4],
     pub blobs: [f32; 4],
     pub shed: [f32; 4],
+    pub events: [f32; 4],
+    pub entity: [f32; 4],
+    pub hyper: [f32; 4],
+    pub hyper2: [f32; 4],
+    pub phase: [f32; 4],
+    pub curve: [f32; 4],
+    pub echo: [f32; 4],
+    pub life: [f32; 4],
+    pub life2: [f32; 4],
 }

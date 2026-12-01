@@ -36,7 +36,7 @@ Every parameter is in the **The Entity Swims Through the Void** panel. **File > 
 3. Tick **play keyframe track** to fly the camera through the keyframes (Catmull-Rom spline).
 
 Keyframes are saved in `scene.json`, so you can also write or generate camera paths by hand.
-With **follow the entities** on, the camera position is relative to a point on the worms
+With **follow the entities** on, the camera position is relative to a point on the entities
 (**look at** slides that point from the heads to the tails).
 
 ## Shaping the entities
@@ -46,14 +46,14 @@ Under **Entities** in the panel:
 * **Twirl chaos** and **chaos speed** make the double helix irregular. The two strands drift
   in and out of phase, change spacing, and surge ahead of each other. At 0 you get a perfect
   helix.
-* **Entry angle** (yaw, pitch, roll) sets the direction the worms swim in, and **start
+* **Entry angle** (yaw, pitch, roll) sets the direction the entities swim in, and **start
   position** sets where along that path they are at time 0. With **follow the entities** off,
   a negative start position makes them swim in from a distance toward the centre of the view.
 * **Structure**: **density variation** and **clump scale** carve gaps, wisps and thick/thin
   sections into the bodies. **Blobs** are dense knots of shards that pulse and travel slowly
   down each body.
 * **Breaking off**: a fraction of shards detach, fly outward, tumble faster and fade over the
-  **drift time**. The worms keep swimming, so the fragments trail behind them.
+  **drift time**. The entities keep swimming, so the fragments trail behind them.
 
 ## Life
 
@@ -61,7 +61,7 @@ The **Life** section of the panel makes the entities feel more like creatures.
 
 * **Thickness**: each entity has its own thickness and shard size, so one can be heavy and
   slow-looking while the other is thin and wiry.
-* **Touching and merging**: the timeline is divided into windows a little longer than
+* **Touching and merging**: Tthe timeline is divided into windows a little longer than
   **lasts**. In each window, **touch chance** is the probability that the entities close in until
   their surfaces meet, and **merge chance** the probability that they fuse into one body for a
   moment, their colours mixing. **Body involved** sets how much of their length takes part, and
@@ -144,27 +144,27 @@ included in the repository.
 | `src/renderer.rs` | wgpu pipelines and passes, PNG capture |
 | `src/app.rs`, `src/ui.rs` | Window, input, egui panel |
 
-* **No simulation state.** Shard *i* derives everything (which worm, position along the body,
+* Shard *i* derives everything (which entity, position along the body,
   position in the cross-section, size, tumble axis, drift) from a hash of *i*, then evaluates
-  the worm's centerline at time *t*. The vertex shader does all of this, so no per-particle
+  the entity's centerline at time *t*. The vertex shader does all of this, so no per-particle
   buffers are needed and millions of shards cost almost no memory.
-* **Double helix.** Both worms follow a shared meandering axis (rotated by the entry angle),
+* Both entities follow a shared meandering axis (rotated by the entry angle),
   offset by a helix whose phase is fixed in space, so each body follows the path its head took.
-  A global twirl rotates the pair around each other. The two worms start half a turn apart,
+  A global twirl rotates the pair around each other. The two entities start half a turn apart,
   and chaos adds separate wobbles to each one's phase, radius and position along the path.
-* **Life and Beyond.** These effects draw their random numbers from a second stream, so they
+* These effects draw their random numbers from a second stream, so they
   never reshuffle the shard layout: with them all at 0, a scene looks exactly as it did before
   they existed. The 4D rotation and curved space are applied last, to the finished vertex
   positions, around the middle of the pair. Echoes are extra instances in the same draw call.
-* **Structure.** Body shards are thinned by a noise field that moves along the body, and some
+* Body shards are thinned by a noise field that moves along the body, and some
   shards belong to blobs instead of the tube. A shard that breaks off is placed where the body
   was when it detached, then carried away from that point, so no extra state is needed.
-* **Glass.** Each shard is an irregular flattened tetrahedron, drawn with additive HDR
+* Each shard is an irregular flattened tetrahedron, drawn with additive HDR
   blending, so its millions of transparent pieces need no sorting. The fragment shader
   computes Fresnel reflection, specular glints, per-wavelength refraction through the front
   and back faces (dispersion "fire"), and thin-film iridescence whose thickness flows through
   the body. That flow keeps the colour bands coherent instead of averaging out to white.
-* **Void.** Stars come from a hashed 3D grid on the view direction and stay one pixel wide at
+* Stars come from a hashed 3D grid on the view direction and stay one pixel wide at
   any resolution. Galaxies are a few hundred procedural spirals and ellipticals, each only a
   few pixels across.
 
